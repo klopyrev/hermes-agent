@@ -290,6 +290,7 @@ class TestSessionOps:
             "compact",
             "steer",
             "queue",
+            "yolo",
             "version",
         ]
         model_cmd = next(

@@ -231,3 +231,40 @@ async def test_acp_prompt_clears_is_running_when_final_delivery_raises():
     assert state.current_prompt_text == ""
 
 
+@pytest.mark.asyncio
+async def test_acp_yolo_slash_command_toggles_session_bypass():
+    """/yolo flips the per-session dangerous-command approval bypass.
+
+    The bypass must be keyed on the ACP session_id — the same key the agent
+    run binds as HERMES_SESSION_KEY — so it actually takes effect for that
+    session's commands. Issuing /yolo twice returns it to the disabled state.
+    """
+    from tools.approval import (
+        disable_session_yolo,
+        is_session_yolo_enabled,
+    )
+
+    acp_agent, state, fake, _conn = make_agent_and_state()
+    # Ensure a clean baseline regardless of cross-test state leakage.
+    disable_session_yolo(state.session_id)
+    try:
+        assert is_session_yolo_enabled(state.session_id) is False
+
+        response = await acp_agent.prompt(
+            session_id=state.session_id,
+            prompt=[TextContentBlock(type="text", text="/yolo")],
+        )
+        assert response.stop_reason == "end_turn"
+        assert is_session_yolo_enabled(state.session_id) is True
+        # A slash command must not invoke the model.
+        assert fake.runs == []
+
+        response = await acp_agent.prompt(
+            session_id=state.session_id,
+            prompt=[TextContentBlock(type="text", text="/yolo")],
+        )
+        assert response.stop_reason == "end_turn"
+        assert is_session_yolo_enabled(state.session_id) is False
+        assert fake.runs == []
+    finally:
+        disable_session_yolo(state.session_id)

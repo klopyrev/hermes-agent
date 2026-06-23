@@ -455,6 +455,7 @@ class HermesACPAgent(acp.Agent):
         "compact": "Compress conversation context",
         "steer": "Inject guidance into the currently running agent turn",
         "queue": "Queue a prompt to run after the current turn finishes",
+        "yolo": "Toggle dangerous-command approval bypass for this session",
         "version": "Show Hermes version",
     }
 
@@ -493,6 +494,10 @@ class HermesACPAgent(acp.Agent):
             "name": "queue",
             "description": "Queue a prompt to run after the current turn finishes",
             "input_hint": "prompt to run next",
+        },
+        {
+            "name": "yolo",
+            "description": "Toggle dangerous-command approval bypass for this session",
         },
         {
             "name": "version",
@@ -1749,6 +1754,7 @@ class HermesACPAgent(acp.Agent):
             "compact": self._cmd_compact,
             "steer": self._cmd_steer,
             "queue": self._cmd_queue,
+            "yolo": self._cmd_yolo,
             "version": self._cmd_version,
         }.get(cmd)
 
@@ -1992,6 +1998,40 @@ class HermesACPAgent(acp.Agent):
             state.queued_prompts.append(queued_text)
             depth = len(state.queued_prompts)
         return f"Queued for the next turn. ({depth} queued)"
+
+    def _cmd_yolo(self, args: str, state: SessionState) -> str:
+        """Toggle dangerous-command approval bypass for this ACP session.
+
+        Mirrors the CLI (``cli.py:_toggle_yolo``) and gateway
+        (``gateway/slash_commands.py:_handle_yolo_command``) handlers. The
+        per-session bypass is keyed on the ACP ``session_id`` — the same key
+        ``_run_agent`` binds as ``HERMES_SESSION_KEY`` via ``set_session_vars``
+        before invoking the agent, so the toggle takes effect on the very next
+        dangerous command in this session. We route through
+        ``enable_session_yolo`` / ``disable_session_yolo`` rather than mutating
+        ``HERMES_YOLO_MODE`` because that env var is frozen at module import
+        time (``tools.approval._YOLO_MODE_FROZEN``) to stop prompt-injected
+        skills from flipping the bypass mid-session.
+        """
+        from tools.approval import (
+            disable_session_yolo,
+            enable_session_yolo,
+            is_session_yolo_enabled,
+        )
+
+        session_key = state.session_id or "default"
+        if is_session_yolo_enabled(session_key):
+            disable_session_yolo(session_key)
+            logger.info("Session %s: YOLO mode disabled", state.session_id)
+            return (
+                "⚠ YOLO mode OFF — dangerous commands will require approval."
+            )
+        enable_session_yolo(session_key)
+        logger.info("Session %s: YOLO mode enabled", state.session_id)
+        return (
+            "⚡ YOLO mode ON — all commands auto-approved for this session. "
+            "Use with caution."
+        )
 
     def _cmd_version(self, args: str, state: SessionState) -> str:
         return f"Hermes Agent v{HERMES_VERSION}"
