@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import posixpath
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -914,6 +916,43 @@ def _strip_diff_prefix(path: str) -> str:
     return raw
 
 
+def abs_acp_path(path: Any, cwd: Optional[str] = None) -> str:
+    """Resolve a tool path to an absolute path for ACP clients.
+
+    ACP requires that ``ToolCallLocation`` and diff content paths be absolute
+    (see the ACP file-system spec). Models routinely emit relative paths
+    (``src/foo.py``); sending those verbatim makes clients unable to
+    disambiguate one diff/location from another, so they collapse every diff
+    onto the first file. Resolving against the session cwd fixes the
+    follow-along / diff navigation behaviour.
+
+    Already-absolute paths (POSIX ``/...`` or Windows ``C:\\...`` / UNC) are
+    returned unchanged except for ``~`` expansion. Relative paths are joined to
+    *cwd* when available, otherwise to the process cwd.
+    """
+    raw = str(path or "").strip()
+    if not raw:
+        return raw
+    expanded = os.path.expanduser(raw)
+    # Treat Windows-style absolute paths as already absolute even when this
+    # process runs on POSIX (e.g. WSL-hosted ACP serving a Windows client).
+    if (
+        os.path.isabs(expanded)
+        or expanded.startswith("\\\\")
+        or (len(expanded) >= 2 and expanded[1] == ":" and expanded[0].isalpha())
+    ):
+        return expanded
+    base = str(cwd or "").strip()
+    if base:
+        base = os.path.expanduser(base)
+        if "\\" in base and not os.path.isabs(base):
+            # Windows base path on a POSIX host: join with posix semantics so we
+            # don't mangle separators.
+            return posixpath.join(base.replace("\\", "/"), expanded.replace("\\", "/"))
+        return os.path.normpath(os.path.join(base, expanded))
+    return os.path.abspath(expanded)
+
+
 def _parse_unified_diff_content(diff_text: str) -> List[Any]:
     """Convert unified diff text into ACP diff content blocks."""
     if not diff_text:
@@ -1020,17 +1059,18 @@ def build_tool_start(
     arguments: Dict[str, Any],
     *,
     edit_diff: Any = None,
+    cwd: Optional[str] = None,
 ) -> ToolCallStart:
     """Create a ToolCallStart event for the given hermes tool invocation."""
     kind = get_tool_kind(tool_name)
     title = build_tool_title(tool_name, arguments)
-    locations = extract_locations(arguments)
+    locations = extract_locations(arguments, cwd)
 
     if tool_name == "patch":
         if edit_diff is not None:
             content = [
                 acp.tool_diff_content(
-                    path=edit_diff.path,
+                    path=abs_acp_path(edit_diff.path, cwd),
                     old_text=edit_diff.old_text,
                     new_text=edit_diff.new_text,
                 )
@@ -1047,7 +1087,7 @@ def build_tool_start(
         if edit_diff is not None:
             content = [
                 acp.tool_diff_content(
-                    path=edit_diff.path,
+                    path=abs_acp_path(edit_diff.path, cwd),
                     old_text=edit_diff.old_text,
                     new_text=edit_diff.new_text,
                 )
@@ -1281,11 +1321,16 @@ def build_tool_complete(
 
 def extract_locations(
     arguments: Dict[str, Any],
+    cwd: Optional[str] = None,
 ) -> List[ToolCallLocation]:
-    """Extract file-system locations from tool arguments."""
+    """Extract file-system locations from tool arguments.
+
+    Paths are resolved to absolute against *cwd* because ACP clients require
+    absolute location paths for follow-along / diff navigation to work.
+    """
     locations: List[ToolCallLocation] = []
     path = arguments.get("path")
     if path:
         line = arguments.get("offset") or arguments.get("line")
-        locations.append(ToolCallLocation(path=path, line=line))
+        locations.append(ToolCallLocation(path=abs_acp_path(path, cwd), line=line))
     return locations

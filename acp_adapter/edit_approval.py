@@ -209,20 +209,23 @@ def maybe_require_edit_approval(tool_name: str, arguments: dict[str, Any]) -> st
     return json.dumps({"error": "Edit approval denied by ACP client; file was not modified."}, ensure_ascii=False)
 
 
-def build_acp_edit_tool_call(proposal: EditProposal):
+def build_acp_edit_tool_call(proposal: EditProposal, cwd: str | None = None):
     """Build the ToolCallUpdate payload for ACP request_permission."""
 
     import acp
 
+    from acp_adapter.tools import abs_acp_path
+
+    abs_path = abs_acp_path(proposal.path, cwd)
     tool_call_id = f"edit-approval-{next(_PERMISSION_REQUEST_IDS)}"
     return acp.update_tool_call(
         tool_call_id,
-        title=f"Approve edit: {proposal.path}",
+        title=f"Approve edit: {abs_path}",
         kind="edit",
         status="pending",
         content=[
             acp.tool_diff_content(
-                path=proposal.path,
+                path=abs_path,
                 old_text=proposal.old_text,
                 new_text=proposal.new_text,
             )
@@ -244,6 +247,7 @@ def make_acp_edit_approval_requester(
         from acp.schema import PermissionOption
         from agent.async_utils import safe_schedule_threadsafe
 
+        cwd: str | None = None
         if auto_approve_getter is not None:
             try:
                 policy, cwd = auto_approve_getter()
@@ -257,7 +261,7 @@ def make_acp_edit_approval_requester(
             PermissionOption(option_id="allow_once", kind="allow_once", name="Allow edit"),
             PermissionOption(option_id="deny", kind="reject_once", name="Deny"),
         ]
-        tool_call = build_acp_edit_tool_call(proposal)
+        tool_call = build_acp_edit_tool_call(proposal, cwd)
         coro = request_permission_fn(
             session_id=session_id,
             tool_call=tool_call,

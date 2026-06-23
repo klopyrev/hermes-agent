@@ -29,14 +29,16 @@ def test_acp_permission_tool_call_uses_edit_kind_and_diff_content():
         arguments={"path": "demo.txt", "content": "new\n"},
     )
 
-    tool_call = build_acp_edit_tool_call(proposal)
+    tool_call = build_acp_edit_tool_call(proposal, cwd="/home/user/project")
 
     assert tool_call.kind == "edit"
     assert tool_call.status == "pending"
     assert tool_call.rawInput == {"tool": "write_file", "arguments": proposal.arguments}
     assert len(tool_call.content) == 1
     diff = tool_call.content[0]
-    assert diff.path == "demo.txt"
+    # ACP requires absolute diff paths; relative tool paths are resolved
+    # against the session cwd so clients can disambiguate per-file diffs.
+    assert diff.path == "/home/user/project/demo.txt"
     assert diff.oldText == "old\n"
     assert diff.newText == "new\n"
 

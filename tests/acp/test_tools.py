@@ -626,11 +626,30 @@ class TestBuildToolComplete:
 class TestExtractLocations:
     def test_extract_locations_with_path(self):
         args = {"path": "src/app.py", "offset": 42}
-        locs = extract_locations(args)
+        locs = extract_locations(args, cwd="/home/user/project")
         assert len(locs) == 1
         assert isinstance(locs[0], ToolCallLocation)
-        assert locs[0].path == "src/app.py"
+        # ACP requires absolute paths so clients can disambiguate locations.
+        assert locs[0].path == "/home/user/project/src/app.py"
         assert locs[0].line == 42
+
+    def test_extract_locations_distinct_per_file(self):
+        """Relative paths to different files must resolve to distinct absolute paths.
+
+        Regression: when locations/diffs carried bare relative paths, ACP
+        clients (VS Code / Multicoder) collapsed every diff onto the first
+        file. Absolutizing against cwd keeps them distinct.
+        """
+        cwd = "/home/user/project"
+        first = extract_locations({"path": "src/foo.py"}, cwd=cwd)
+        second = extract_locations({"path": "src/bar.py"}, cwd=cwd)
+        assert first[0].path == "/home/user/project/src/foo.py"
+        assert second[0].path == "/home/user/project/src/bar.py"
+        assert first[0].path != second[0].path
+
+    def test_extract_locations_absolute_path_unchanged(self):
+        locs = extract_locations({"path": "/etc/hosts"}, cwd="/home/user/project")
+        assert locs[0].path == "/etc/hosts"
 
     def test_extract_locations_without_path(self):
         args = {"command": "echo hi"}

@@ -164,6 +164,12 @@ def make_tool_progress_cb(
         tool_call_meta[tc_id] = {"args": args, "snapshot": snapshot}
 
         edit_diff = None
+        cwd: Any = None
+        if edit_approval_policy_getter is not None:
+            try:
+                _policy, cwd = edit_approval_policy_getter()
+            except Exception:
+                logger.debug("Failed to read ACP session cwd for %s", name, exc_info=True)
         if name in {"write_file", "patch"} and edit_approval_policy_getter is not None:
             try:
                 from acp_adapter.edit_approval import build_edit_proposal, should_auto_approve_edit
@@ -176,7 +182,7 @@ def make_tool_progress_cb(
             except Exception:
                 logger.debug("Failed to prepare auto-approved ACP edit diff for %s", name, exc_info=True)
 
-        update = build_tool_start(tc_id, name, args, edit_diff=edit_diff)
+        update = build_tool_start(tc_id, name, args, edit_diff=edit_diff, cwd=cwd)
         _send_update(conn, session_id, loop, update)
 
     return _tool_progress

@@ -1078,7 +1078,7 @@ class HermesACPAgent(acp.Agent):
                             continue
                         tool_name, args = self._history_tool_call_name_args(tool_call)
                         active_tool_calls[tool_call_id] = (tool_name, args)
-                        if not await _send(build_tool_start(tool_call_id, tool_name, args)):
+                        if not await _send(build_tool_start(tool_call_id, tool_name, args, cwd=state.cwd)):
                             return
                 continue
 
