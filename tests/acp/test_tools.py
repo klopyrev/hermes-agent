@@ -94,11 +94,12 @@ class TestBuildToolTitle:
         title = build_tool_title("terminal", {"command": "ls -la /tmp"})
         assert "ls -la /tmp" in title
 
-    def test_terminal_title_truncates_long_command(self):
+    def test_terminal_title_keeps_full_command(self):
         long_cmd = "x" * 200
         title = build_tool_title("terminal", {"command": long_cmd})
-        assert len(title) < 120
-        assert "..." in title
+        # ACP clients render the full command title themselves; the adapter
+        # no longer trims it.
+        assert title == f"terminal: {long_cmd}"
 
     def test_read_file_title(self):
         title = build_tool_title("read_file", {"path": "/etc/hosts"})
@@ -570,14 +571,14 @@ class TestBuildToolComplete:
         assert "{\"total_count\"" not in text
         assert result.raw_output is None
 
-    def test_build_tool_complete_truncates_large_output(self):
-        """Very large outputs should be truncated."""
+    def test_build_tool_complete_keeps_large_output(self):
+        """Large outputs are no longer truncated; ACP clients render them in full."""
         big_output = "x" * 10000
         result = build_tool_complete("tc-6", "read_file", big_output)
         assert isinstance(result, ToolCallProgress)
         display_text = result.content[0].content.text
-        assert len(display_text) < 6000
-        assert "truncated" in display_text
+        assert big_output in display_text
+        assert "truncated" not in display_text
 
     def test_build_tool_complete_for_patch_summarizes_without_repeating_diff(self):
         """Completed patch calls should not duplicate the edit-approval diff."""

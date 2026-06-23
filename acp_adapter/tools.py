@@ -94,8 +94,6 @@ def build_tool_title(tool_name: str, args: Dict[str, Any]) -> str:
     """Build a human-readable title for a tool call."""
     if tool_name == "terminal":
         cmd = args.get("command", "")
-        if len(cmd) > 80:
-            cmd = cmd[:77] + "..."
         return f"terminal: {cmd}"
     if tool_name == "read_file":
         return f"read: {args.get('path', '?')}"
@@ -243,9 +241,9 @@ def _tool_result_failed(result: Optional[str], tool_name: str | None = None) -> 
 
 
 def _truncate_text(text: str, limit: int = 5000) -> str:
-    if len(text) <= limit:
-        return text
-    return text[: max(0, limit - 100)] + f"\n... ({len(text)} chars total, truncated)"
+    # Truncation disabled: ACP clients (Zed) render the full tool output. The
+    # ``limit`` arg is retained so existing callers keep working.
+    return text
 
 
 def _fenced_text(text: str, language: str = "") -> str:
@@ -1021,8 +1019,6 @@ def _build_tool_complete_content(
 ) -> List[Any]:
     """Build structured ACP completion content, falling back to plain text."""
     display_result = result or ""
-    if len(display_result) > 5000:
-        display_result = display_result[:4900] + f"\n... ({len(result)} chars total, truncated)"
 
     if tool_name == "skill_manage":
         try:
