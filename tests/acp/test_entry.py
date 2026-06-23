@@ -14,13 +14,17 @@ def test_main_enables_unstable_protocol(monkeypatch):
     async def fake_run_agent(agent, **kwargs):
         calls["kwargs"] = kwargs
 
-    monkeypatch.setattr(entry, "_setup_logging", lambda: None)
+    monkeypatch.setattr(entry, "_setup_logging", lambda *a, **k: None)
     monkeypatch.setattr(entry, "_load_env", lambda: None)
     monkeypatch.setattr(acp, "run_agent", fake_run_agent)
 
     entry.main([])
 
     assert calls["kwargs"]["use_unstable_protocol"] is True
+    # The wire logger observer is registered so every JSON-RPC frame is logged.
+    assert "observers" in calls["kwargs"]
+    assert len(calls["kwargs"]["observers"]) == 1
+    assert callable(calls["kwargs"]["observers"][0])
 
 
 def test_main_version_prints_without_starting_server(monkeypatch, capsys):

@@ -26,7 +26,9 @@ except ModuleNotFoundError:
 
 import argparse
 import asyncio
+import json
 import logging
+import os
 import sys
 from pathlib import Path
 from hermes_constants import get_hermes_home
@@ -72,8 +74,66 @@ class _BenignProbeMethodFilter(logging.Filter):
         return method not in _BENIGN_PROBE_METHODS
 
 
-def _setup_logging() -> None:
-    """Route all logging to stderr so stdout stays clean for ACP stdio."""
+def _make_wire_logger():
+    """Return an ACP stream observer that logs every JSON-RPC frame.
+
+    The acp ``Connection`` invokes registered observers for every incoming
+    frame (read from the editor) and every outgoing frame (sent to the editor)
+    — requests, notifications, and responses alike. We register this via
+    ``run_agent(..., observers=[...])``.
+
+    At INFO it logs a one-line summary per frame; at DEBUG (``--verbose`` /
+    ``HERMES_ACP_DEBUG=1``) it logs the full untruncated payload, which is what
+    you want when debugging diff/tool-call content the editor renders.
+    """
+    from acp.connection import StreamDirection
+
+    wlog = logging.getLogger("acp_adapter.wire")
+
+    def _observer(event) -> None:
+        msg = event.message or {}
+        arrow = "-> recv" if event.direction == StreamDirection.INCOMING else "<- send"
+        method = msg.get("method")
+        msg_id = msg.get("id")
+        if method is not None and msg_id is not None:
+            kind = f"req#{msg_id} {method}"
+            body = msg.get("params")
+        elif method is not None:
+            kind = f"notif {method}"
+            body = msg.get("params")
+        elif "error" in msg:
+            kind = f"resp#{msg_id} ERROR"
+            body = msg.get("error")
+        else:
+            kind = f"resp#{msg_id}"
+            body = msg.get("result")
+        try:
+            payload = json.dumps(body, default=str)
+        except Exception:
+            payload = repr(body)
+        if wlog.isEnabledFor(logging.DEBUG):
+            wlog.debug("ACP %s  %s  %s", arrow, kind, payload)
+        else:
+            snippet = payload if len(payload) <= 200 else payload[:200] + f"... ({len(payload)} chars)"
+            wlog.info("ACP %s  %s  %s", arrow, kind, snippet)
+
+    return _observer
+
+
+def _setup_logging(verbose: bool = False) -> None:
+    """Route all logging to stderr so stdout stays clean for ACP stdio.
+
+    When *verbose* is true (``--verbose``/``-v`` or ``HERMES_ACP_DEBUG=1``) the
+    root logger drops to DEBUG, which surfaces the adapter's diff/edit-proposal
+    diagnostics (path resolution, edit_diff decisions, full wire payloads). Use
+    this to debug diff-display issues in the editor.
+    """
+    debug = verbose or os.environ.get("HERMES_ACP_DEBUG", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(
         logging.Formatter(
@@ -85,12 +145,18 @@ def _setup_logging() -> None:
     root = logging.getLogger()
     root.handlers.clear()
     root.addHandler(handler)
-    root.setLevel(logging.INFO)
+    root.setLevel(logging.DEBUG if debug else logging.INFO)
 
     # Quiet down noisy libraries
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("openai").setLevel(logging.WARNING)
+
+    if debug:
+        # Keep the adapter's own diagnostics at DEBUG even if a library raises
+        # the effective root level later.
+        logging.getLogger("acp_adapter").setLevel(logging.DEBUG)
+        logging.getLogger(__name__).debug("ACP verbose logging enabled (DEBUG)")
 
 
 def _load_env() -> None:
@@ -137,6 +203,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         dest="assume_yes",
         help="Accept all prompts (currently used by --setup-browser to skip the "
              "~400 MB Chromium download confirmation).",
+    )
+    parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Enable DEBUG logging (also via HERMES_ACP_DEBUG=1): logs every "
+             "JSON-RPC frame in/out plus diff/edit diagnostics to stderr.",
     )
     return parser.parse_args(argv)
 
@@ -227,7 +300,7 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(rc)
         return
 
-    _setup_logging()
+    _setup_logging(verbose=getattr(args, "verbose", False))
     _load_env()
 
     logger = logging.getLogger(__name__)
@@ -254,7 +327,13 @@ def main(argv: list[str] | None = None) -> None:
 
     agent = HermesACPAgent()
     try:
-        asyncio.run(acp.run_agent(agent, use_unstable_protocol=True))
+        asyncio.run(
+            acp.run_agent(
+                agent,
+                use_unstable_protocol=True,
+                observers=[_make_wire_logger()],
+            )
+        )
     except KeyboardInterrupt:
         logger.info("Shutting down (KeyboardInterrupt)")
     except Exception:

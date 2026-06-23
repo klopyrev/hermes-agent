@@ -49,4 +49,11 @@ def build_acp_parser(subparsers, *, cmd_acp: Callable) -> None:
         help="Accept all prompts (used by --setup-browser to skip the "
              "~400 MB Chromium download confirmation).",
     )
+    acp_parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Enable DEBUG logging (also via HERMES_ACP_DEBUG=1): logs every "
+             "JSON-RPC frame in/out plus diff/edit diagnostics to stderr.",
+    )
     acp_parser.set_defaults(func=cmd_acp)
