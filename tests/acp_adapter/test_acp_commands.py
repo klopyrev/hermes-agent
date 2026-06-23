@@ -196,3 +196,38 @@ async def test_acp_prompt_drains_queued_turns_after_current_run():
     assert state.queued_prompts == []
     agent_messages = [u for _sid, u in conn.updates if getattr(u, "session_update", None) == "agent_message_chunk"]
     assert len(agent_messages) >= 2
+
+
+@pytest.mark.asyncio
+async def test_acp_prompt_clears_is_running_when_final_delivery_raises():
+    """Regression: a post-turn delivery failure must not wedge the session.
+
+    When the client cancels mid-turn, the final session_update write can fail
+    (BrokenPipe -> acp RequestError). The post-turn block is wrapped in
+    try/finally so state.is_running is always reset to False; otherwise every
+    subsequent prompt parks as "Queued for the next turn" forever and the only
+    fix is restarting the ACP server.
+    """
+
+    class ExplodingConn(CaptureConn):
+        async def session_update(self, *args, **kwargs):
+            raise RuntimeError("broken pipe to client (cancelled)")
+
+    fake = FakeAgent()
+    manager = SessionManager(agent_factory=lambda **kwargs: fake, db=NoopDb())
+    acp_agent = HermesACPAgent(session_manager=manager)
+    state = manager.create_session(cwd=".")
+    acp_agent.on_connect(ExplodingConn())
+
+    with pytest.raises(RuntimeError):
+        await acp_agent.prompt(
+            session_id=state.session_id,
+            prompt=[TextContentBlock(type="text", text="do the thing")],
+        )
+
+    # The turn must be marked idle even though final delivery raised, so the
+    # next prompt is not stuck behind the is_running guard.
+    assert state.is_running is False
+    assert state.current_prompt_text == ""
+
+
