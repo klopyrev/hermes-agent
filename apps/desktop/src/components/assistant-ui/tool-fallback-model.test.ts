@@ -64,3 +64,29 @@ describe('buildToolView terminal exit-code status', () => {
     )
   })
 })
+
+describe('buildToolView full command surfacing', () => {
+  // The header title only carries a 160-char single-line preview, so the
+  // expanded body needs the full, untruncated command to render it verbatim
+  // in a code block (otherwise long compound commands are only readable via
+  // the raw-JSON technical view).
+  it('exposes the full untruncated command for terminal', () => {
+    const command = `ssh -o BatchMode=yes -o ConnectTimeout=10 user@host '${'echo hi; '.repeat(40)}'`
+    const view = buildToolView(part({ args: { command }, result: { output: 'x' }, toolName: 'terminal' }), '')
+
+    expect(view.command).toBe(command)
+    // Header preview is still capped, so the body block is the only full copy.
+    expect(view.title.length).toBeLessThan(command.length)
+  })
+
+  it('exposes the full code for execute_code', () => {
+    const code = 'print("hello")\nfor i in range(10):\n    print(i)'
+    const view = buildToolView(part({ args: { code }, result: { output: 'ok' }, toolName: 'execute_code' }), '')
+
+    expect(view.command).toBe(code)
+  })
+
+  it('leaves command unset for non-shell tools', () => {
+    expect(buildToolView(part({ args: { path: '/tmp/x' }, toolName: 'read_file' }), '').command).toBeUndefined()
+  })
+})

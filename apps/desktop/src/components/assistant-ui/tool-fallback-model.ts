@@ -26,6 +26,12 @@ interface CountMetric {
 }
 
 export interface ToolView {
+  /** Full, untruncated shell command / code for terminal & execute_code.
+   *  The header only carries a 160-char single-line preview, so the
+   *  expanded body renders this verbatim in a clean, wrapping code block
+   *  (product mode) instead of forcing users into the raw-JSON technical
+   *  view to read a long command. */
+  command?: string
   countLabel?: string
   detail: string
   detailLabel: string
@@ -1345,7 +1351,15 @@ export function buildToolView(part: ToolPart, inlineDiff: string): ToolView {
   // rendering would duplicate output.
   const hasSplitStreams = rendersAnsi && (Boolean(stdout) || Boolean(stderrRaw))
 
+  // Full command/code, surfaced so the expanded body can show it verbatim.
+  // The header title only carries a 160-char single-line preview.
+  const fullCommand =
+    part.toolName === 'terminal' || part.toolName === 'execute_code'
+      ? firstStringField(argsRecord, ['command', 'code']) || contextValue(argsRecord)
+      : ''
+
   return {
+    command: fullCommand || undefined,
     countLabel: resultCount ? formatCountLabel(resultCount) : undefined,
     detail,
     detailLabel: error ? 'Error details' : toolDetailLabel(part.toolName),

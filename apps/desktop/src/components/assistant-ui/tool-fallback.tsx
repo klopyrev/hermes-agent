@@ -276,12 +276,88 @@ function ToolEntry({ part }: ToolEntryProps) {
     (view.previewTarget && isPreviewableTarget(view.previewTarget)) ||
     view.imageUrl ||
     view.inlineDiff ||
+    view.command ||
     showDetail ||
     hasSearchHits ||
     toolViewMode === 'technical'
   )
 
   const copyAction = useMemo(() => toolCopyPayload(part, view), [part, view])
+
+  // When a full command/code block is shown (terminal / execute_code), the
+  // command and its output share ONE scroll viewport instead of each block
+  // owning a separate scroller. Scrolling down lets the command slide up and
+  // out of view, handing the whole viewport to the output. The inner <pre>s
+  // therefore drop their own height caps (the wrapper is the sole scroller).
+  const sharedCommandScroll = Boolean(view.command) && toolViewMode !== 'technical'
+  const detailPreScroll = sharedCommandScroll ? 'max-h-none overflow-visible' : ''
+
+  const commandBlock = sharedCommandScroll ? (
+    <div className="max-w-full text-xs leading-relaxed text-(--ui-text-secondary)">
+      <p className={TOOL_SECTION_LABEL_CLASS}>{part.toolName === 'execute_code' ? 'Code' : 'Command'}</p>
+      <pre className={cn(TOOL_SECTION_PRE_CLASS, 'max-h-none overflow-visible whitespace-pre-wrap wrap-anywhere')}>
+        {view.command}
+      </pre>
+    </div>
+  ) : null
+
+  const detailBody =
+    showDetail && toolViewMode !== 'technical' ? (
+      view.status === 'error' ? (
+        detailSections.summary || detailSections.body ? (
+          <div className="max-w-full text-xs leading-relaxed text-destructive">
+            {detailSections.summary && <LinkifiedText className="block font-medium" text={detailSections.summary} />}
+            {detailSections.body && (
+              <pre
+                className={cn(
+                  'max-h-56 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono text-[0.7rem] leading-[1.55] text-destructive/90',
+                  detailSections.summary && 'mt-1.5',
+                  detailPreScroll
+                )}
+              >
+                {detailSections.body}
+              </pre>
+            )}
+          </div>
+        ) : null
+      ) : view.stdout || view.stderr ? (
+        // Stdout + stderr split: render both as labeled blocks. stderr is
+        // intentionally NOT painted destructive — many CLIs log informational
+        // output there.
+        <div className="max-w-full text-xs leading-relaxed text-(--ui-text-secondary)">
+          {view.detailLabel && <p className={TOOL_SECTION_LABEL_CLASS}>{view.detailLabel}</p>}
+          {view.stdout && (
+            <div className="space-y-0.5">
+              {view.stderr && <p className={TOOL_SECTION_LABEL_CLASS}>stdout</p>}
+              <pre className={cn(TOOL_SECTION_PRE_CLASS, 'whitespace-pre-wrap wrap-anywhere', detailPreScroll)}>
+                {view.rendersAnsi ? <AnsiText text={view.stdout} /> : view.stdout}
+              </pre>
+            </div>
+          )}
+          {view.stderr && (
+            <div className={cn('space-y-0.5', view.stdout && 'mt-1.5')}>
+              <p className={TOOL_SECTION_LABEL_CLASS}>stderr</p>
+              <pre
+                className={cn(TOOL_SECTION_PRE_CLASS, 'whitespace-pre-wrap wrap-anywhere text-(--ui-text-tertiary)', detailPreScroll)}
+              >
+                {view.rendersAnsi ? <AnsiText text={view.stderr} /> : view.stderr}
+              </pre>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="max-w-full text-xs leading-relaxed text-(--ui-text-secondary)">
+          {view.detailLabel && <p className={TOOL_SECTION_LABEL_CLASS}>{view.detailLabel}</p>}
+          {renderDetailAsCode ? (
+            <pre className={cn(TOOL_SECTION_PRE_CLASS, 'whitespace-pre-wrap wrap-anywhere', detailPreScroll)}>
+              {view.rendersAnsi ? <AnsiText text={view.detail} /> : view.detail}
+            </pre>
+          ) : (
+            <CompactMarkdown className={cn(TOOL_SECTION_SURFACE_CLASS, 'wrap-anywhere', detailPreScroll)} text={view.detail} />
+          )}
+        </div>
+      )
+    ) : null
 
   // The header trailing slot only carries the live duration timer while the
   // tool is running. The copy control used to live here too, but an
@@ -380,66 +456,18 @@ function ToolEntry({ part }: ToolEntryProps) {
               <SearchResultsList hits={view.searchHits} />
             </div>
           )}
-          {showDetail &&
-            toolViewMode !== 'technical' &&
-            (view.status === 'error' ? (
-              detailSections.summary || detailSections.body ? (
-                <div className="max-w-full text-xs leading-relaxed text-destructive">
-                  {detailSections.summary && (
-                    <LinkifiedText className="block font-medium" text={detailSections.summary} />
-                  )}
-                  {detailSections.body && (
-                    <pre
-                      className={cn(
-                        'max-h-56 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono text-[0.7rem] leading-[1.55] text-destructive/90',
-                        detailSections.summary && 'mt-1.5'
-                      )}
-                    >
-                      {detailSections.body}
-                    </pre>
-                  )}
-                </div>
-              ) : null
-            ) : view.stdout || view.stderr ? (
-              // Stdout + stderr split: render both as labeled blocks. stderr
-              // is intentionally NOT painted destructive — many CLIs log
-              // informational output there.
-              <div className="max-w-full text-xs leading-relaxed text-(--ui-text-secondary)">
-                {view.detailLabel && <p className={TOOL_SECTION_LABEL_CLASS}>{view.detailLabel}</p>}
-                {view.stdout && (
-                  <div className="space-y-0.5">
-                    {view.stderr && <p className={TOOL_SECTION_LABEL_CLASS}>stdout</p>}
-                    <pre className={cn(TOOL_SECTION_PRE_CLASS, 'whitespace-pre-wrap wrap-anywhere')}>
-                      {view.rendersAnsi ? <AnsiText text={view.stdout} /> : view.stdout}
-                    </pre>
-                  </div>
-                )}
-                {view.stderr && (
-                  <div className={cn('space-y-0.5', view.stdout && 'mt-1.5')}>
-                    <p className={TOOL_SECTION_LABEL_CLASS}>stderr</p>
-                    <pre
-                      className={cn(
-                        TOOL_SECTION_PRE_CLASS,
-                        'whitespace-pre-wrap wrap-anywhere text-(--ui-text-tertiary)'
-                      )}
-                    >
-                      {view.rendersAnsi ? <AnsiText text={view.stderr} /> : view.stderr}
-                    </pre>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="max-w-full text-xs leading-relaxed text-(--ui-text-secondary)">
-                {view.detailLabel && <p className={TOOL_SECTION_LABEL_CLASS}>{view.detailLabel}</p>}
-                {renderDetailAsCode ? (
-                  <pre className={cn(TOOL_SECTION_PRE_CLASS, 'whitespace-pre-wrap wrap-anywhere')}>
-                    {view.rendersAnsi ? <AnsiText text={view.detail} /> : view.detail}
-                  </pre>
-                ) : (
-                  <CompactMarkdown className={cn(TOOL_SECTION_SURFACE_CLASS, 'wrap-anywhere')} text={view.detail} />
-                )}
-              </div>
-            ))}
+          {sharedCommandScroll ? (
+            // Command + output share ONE scroll viewport: scrolling down lets
+            // the command slide up out of view so the output gets the full
+            // height. The inner blocks are scroll-uncapped (see detailPreScroll)
+            // and this wrapper is the sole scroller.
+            <div className="max-h-[28rem] max-w-full overflow-auto">
+              {commandBlock}
+              {detailBody && <div className="mt-1.5">{detailBody}</div>}
+            </div>
+          ) : (
+            detailBody
+          )}
           {showRawSearchDrilldown && (
             <details className="max-w-full">
               <summary className={cn(TOOL_SECTION_LABEL_CLASS, 'mb-0')}>{copy.rawResponse}</summary>
