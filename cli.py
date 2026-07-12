@@ -5047,12 +5047,16 @@ class HermesCLI(CLIAgentSetupMixin, CLICommandsMixin):
         if not text:
             return
 
-        # When show_reasoning is on and reasoning is still rendering,
-        # defer content until the reasoning box closes.  This ensures the
-        # reasoning block always appears BEFORE the response in the terminal.
+        # When show_reasoning is on and reasoning is still rendering, the
+        # arrival of real content means reasoning is finished (models like
+        # MiniMax-M2.7 send all reasoning first via a separate field, then all
+        # content — there's no inline </think> tag to close the box). Close the
+        # reasoning box now (flushing any earlier-deferred content) so content
+        # streams LIVE instead of being held to end-of-turn. Previously content
+        # was deferred while the box stayed open, which only closed at
+        # _flush_stream — dumping the whole answer at once.
         if self.show_reasoning and getattr(self, "_reasoning_box_opened", False):
-            self._deferred_content = getattr(self, "_deferred_content", "") + text
-            return
+            self._close_reasoning_box()
 
         # Close the live reasoning box before opening the response box
         self._close_reasoning_box()
