@@ -857,7 +857,12 @@ class HermesACPAgent(SlashCommandsMixin, acp.Agent):
                 from acp_adapter.edit_approval import make_acp_edit_approval_requester
 
                 cbs.edit_approval_requester = make_acp_edit_approval_requester(
-                    conn.request_permission, loop, session_id, auto_approve_getter=policy_getter
+                    conn.request_permission, loop, session_id,
+                    # LOCAL HACK: edit approval ignores approvals.timeout and
+                    # fail-closes at a hardcoded 60s. Hardcode 24h until fixed
+                    # upstream. See ~/config/hermes/bug_reports/acp-edit-approval-timeout.md
+                    timeout=86400.0,
+                    auto_approve_getter=policy_getter,
                 )
             except Exception:
                 logger.debug("Could not create ACP edit approval requester", exc_info=True)
