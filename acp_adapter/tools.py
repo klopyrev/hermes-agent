@@ -1291,6 +1291,16 @@ def build_tool_complete(
 ) -> ToolCallProgress:
     """Create a ToolCallUpdate (progress) event for a completed tool call."""
     kind = get_tool_kind(tool_name)
+    # ``function_args`` may arrive as a raw JSON string (OpenAI tool-call format
+    # forwards ``tc["function"]["arguments"]`` verbatim through the step
+    # callback). Downstream formatters assume a dict and call ``args.get(...)``,
+    # so coerce here at the single chokepoint to avoid
+    # ``'str' object has no attribute 'get'``.
+    if isinstance(function_args, str):
+        parsed_args = _json_loads_maybe(function_args)
+        function_args = parsed_args if isinstance(parsed_args, dict) else None
+    if function_args is not None and not isinstance(function_args, dict):
+        function_args = None
     if tool_name == "web_extract":
         error_text = _format_web_extract_result(result)
         content = [_text(error_text)] if error_text else None

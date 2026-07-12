@@ -539,6 +539,37 @@ class TestBuildToolComplete:
         assert "alpha" in text
         assert result.raw_output is None
 
+    def test_build_tool_complete_accepts_json_string_function_args(self):
+        """Regression: the step callback forwards ``function_args`` as the raw
+        OpenAI tool-call ``arguments`` JSON *string*, not a dict. Formatters do
+        ``args.get(...)`` so a string used to raise
+        ``'str' object has no attribute 'get'`` (swallowed as a step_callback
+        error, dropping the edit-completion content). build_tool_complete must
+        coerce the string to a dict.
+        """
+        result = build_tool_complete(
+            "tc-write",
+            "write_file",
+            '{"success": true, "message": "wrote file"}',
+            function_args='{"path": "/home/u/agents/journal/compare_schema.py", "content": "x = 1\\n"}',
+        )
+        assert isinstance(result, ToolCallProgress)
+        assert result.status == "completed"
+        text = result.content[0].content.text
+        assert "write_file completed" in text
+        assert "compare_schema.py" in text
+
+    def test_build_tool_complete_tolerates_non_json_string_function_args(self):
+        """A non-JSON ``function_args`` string must not crash; it is dropped."""
+        result = build_tool_complete(
+            "tc-write2",
+            "write_file",
+            '{"success": true}',
+            function_args="not json at all",
+        )
+        assert isinstance(result, ToolCallProgress)
+        assert result.status == "completed"
+
     def test_build_tool_complete_generically_formats_nested_json_without_inline_blob(self):
         result = build_tool_complete(
             "tc-recall-stats",
