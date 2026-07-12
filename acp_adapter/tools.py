@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -92,8 +93,12 @@ def build_tool_title(tool_name: str, args: Dict[str, Any]) -> str:
     """Build a human-readable title for a tool call."""
     if tool_name == "terminal":
         cmd = args.get("command", "")
-        if len(cmd) > 80:
-            cmd = cmd[:77] + "..."
+        try:
+            title_max = int(os.environ.get("HERMES_ACP_TERMINAL_TITLE_MAX", "80"))
+        except (TypeError, ValueError):
+            title_max = 80
+        if title_max > 0 and len(cmd) > title_max:
+            cmd = cmd[: max(0, title_max - 3)] + "..."
         return f"terminal: {cmd}"
     if tool_name == "read_file":
         return f"read: {args.get('path', '?')}"
