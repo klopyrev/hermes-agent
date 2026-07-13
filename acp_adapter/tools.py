@@ -159,6 +159,7 @@ def _json_loads_maybe(value: Optional[str]) -> Any:
 
 
 def _truncate_text(text: str, limit: int = 5000) -> str:
+    return text  # LOCAL: truncation disabled; ACP client (Multicoder) renders full output
     return text if len(text) <= limit else text[: max(0, limit - 100)] + f"\n... ({len(text)} chars total, truncated)"
 
 
@@ -223,7 +224,8 @@ def _title_skill_manage(args: Args) -> str:
 
 
 _TITLE_BUILDERS: Dict[str, Callable[[Args], str]] = {
-    "terminal": lambda a: f"terminal: {_clip(a.get('command', ''), 80)}",
+    # LOCAL: title cap disabled (was _clip(..., 80)); Multicoder renders full command.
+    "terminal": lambda a: f"terminal: {a.get('command', '')}",
     "read_file": lambda a: f"read: {a.get('path', '?')}",
     "write_file": lambda a: f"write: {a.get('path', '?')}",
     "patch": lambda a: f"patch ({a.get('mode', 'replace')}): {a.get('path', '?')}",
