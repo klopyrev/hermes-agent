@@ -732,6 +732,16 @@ class HermesACPAgent(SlashCommandsMixin, acp.Agent):
 
                 tokens = set_session_vars(
                     session_key=session_id, session_id=session_id, cwd=state.cwd, cron_session="",
+                    # LOCAL HACK: ACP has no completion-queue drainer, so a background
+                    # delegate_task result can never re-enter the conversation (the
+                    # [ASYNC DELEGATION COMPLETE] event rots in
+                    # process_registry.completion_queue until process exit). Declare
+                    # async delivery unsupported so delegate_task takes its existing
+                    # synchronous fallback and returns the subagent summary in the tool
+                    # result (same contract as the stateless API server / oneshot).
+                    # Upstream: issue #62548, PR #62558. See
+                    # ~/config/hermes/bug_reports/acp-delegate-task-results-never-delivered.md
+                    async_delivery=False,
                 )
                 return lambda: clear_session_vars(tokens)
 

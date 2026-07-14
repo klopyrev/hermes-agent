@@ -446,6 +446,54 @@ class TestPrompt:
 
         assert captured.get("child") == resp.session_id
 
+    @pytest.mark.asyncio
+    async def test_prompt_binds_async_delivery_unsupported(self, agent, mock_manager):
+        """ACP turns must run with async_delivery=False (LOCAL fix).
+
+        The ACP adapter has no completion-queue drainer: a background
+        delegate_task completion event would rot unread in
+        process_registry.completion_queue and the subagent's result would
+        never re-enter the conversation. The adapter must therefore bind
+        async_delivery=False so delegate_task's capability gate
+        (tools/delegate_tool.py, async_delivery_supported()) routes the
+        delegation onto the synchronous fallback, returning the summary
+        in the tool result instead of promising a delivery that can't
+        happen.
+
+        run_conversation executes in the same context where the turn bound
+        the session vars — exactly where delegate_task would read the flag —
+        so capturing it inside the mock observes the real contract.
+        """
+        from gateway.session_context import async_delivery_supported
+
+        resp = await agent.new_session(cwd=".")
+        state = mock_manager.get_session(resp.session_id)
+
+        captured: dict[str, bool] = {}
+
+        def _capture_async_delivery(*args, **kwargs):
+            captured["async_delivery"] = async_delivery_supported()
+            return {"final_response": "ok", "messages": []}
+
+        state.agent.run_conversation = _capture_async_delivery
+        state.agent.model = "test-model"
+        state.agent.provider = "openrouter"
+
+        mock_conn = MagicMock(spec=acp.Client)
+        mock_conn.session_update = AsyncMock()
+        agent._conn = mock_conn
+
+        await agent.prompt(
+            prompt=[TextContentBlock(type="text", text="hello")],
+            session_id=resp.session_id,
+        )
+
+        assert captured["async_delivery"] is False, (
+            "ACP session bound async_delivery=True but the adapter has no "
+            "completion-queue drainer — background delegate_task results "
+            "would be silently lost"
+        )
+
 
 
 
