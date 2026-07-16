@@ -1060,7 +1060,14 @@ class HindsightMemoryProvider(MemoryProvider):
                                          occurred_at=args.get("occurred_at"))
         logger.debug("Tool hindsight_retain: bank=%s, content_len=%d, context=%s",
                      self._bank_id, len(content), context)
-        self._retain_batch(item, bank_id=self._bank_id)
+        # LOCAL HACK: forward retain_async — _retain_batch defaults it to None,
+        # which is filtered out of the kwargs, so the client's own default
+        # (False) is sent. A server with HINDSIGHT_API_RETAIN_BATCH_ENABLED=true
+        # rejects sync retains with a 400, making the explicit retain tool
+        # unusable while auto-retain (which does forward it) keeps working.
+        # Upstream: issue #61442. See
+        # ~/config/hermes/bug_reports/hindsight-retain-tool-sync.md
+        self._retain_batch(item, bank_id=self._bank_id, retain_async=self._retain_async)
         logger.debug("Tool hindsight_retain: success")
         return "Memory stored successfully."
 
