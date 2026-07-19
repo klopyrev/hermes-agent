@@ -6,7 +6,12 @@ survive process restarts and appear in ``session_search``; ``load_session`` /
 """
 from __future__ import annotations
 
-from hermes_constants import get_hermes_home, translate_cwd_for_wsl_backend, windows_path_to_wsl
+from hermes_constants import (
+    get_hermes_home,
+    resolve_reasoning_config,
+    translate_cwd_for_wsl_backend,
+    windows_path_to_wsl,
+)
 
 import copy
 import json
@@ -388,10 +393,18 @@ class SessionManager:
             name for name, cfg in (config.get("mcp_servers") or {}).items()
             if not isinstance(cfg, dict) or cfg.get("enabled", True) is not False
         ]
+        # LOCAL HACK: ACP never passed reasoning_config, so extended thinking was
+        # silently disabled on ACP even when agent.reasoning_effort is set (CLI,
+        # desktop, cron, gateway and moa all resolve it). Uses the shared chokepoint
+        # resolve_reasoning_config(cfg, model) so per-model agent.reasoning_overrides
+        # are honored too. Upstream fix pending in PR #30290; see
+        # ~/config/hermes/bug_reports/acp-reasoning-config-not-passed.md
+        _acp_model = model or default_model
         kwargs = {
             "platform": "acp", "quiet_mode": True, "session_id": session_id, "session_db": self._get_db(),
             "enabled_toolsets": _expand_acp_enabled_toolsets(["hermes-acp"], mcp_server_names=configured_mcp_servers),
-            "model": model or default_model,
+            "model": _acp_model,
+            "reasoning_config": resolve_reasoning_config(config if isinstance(config, dict) else {}, _acp_model),
         }
         try:
             runtime = resolve_runtime_provider(requested=requested_provider or config_provider)
