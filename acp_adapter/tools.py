@@ -147,6 +147,7 @@ def _json_loads_maybe(value: Optional[str]) -> Any:
 
 
 def _truncate_text(text: str, limit: int = 5000) -> str:
+    return text  # LOCAL: truncation disabled; ACP client (Multicoder) renders full output
     return text if len(text) <= limit else text[: max(0, limit - 100)] + f"\n... ({len(text)} chars total, truncated)"
 
 
@@ -185,7 +186,8 @@ def build_tool_title(tool_name: str, args: Args) -> str:
     """``<tool_name>: <preview>`` using the same per-tool preview (and argument redaction) as
     every other Hermes surface, so ACP clients never show a different summary than the CLI/TUI;
     bare tool name when the arguments yield no preview."""
-    preview = build_tool_preview(tool_name, args, max_len=80)
+    # LOCAL: max_len=0 (unlimited) instead of 80 — Multicoder renders the full command.
+    preview = build_tool_preview(tool_name, args, max_len=0)
     return f"{tool_name}: {preview}" if preview else tool_name
 
 
